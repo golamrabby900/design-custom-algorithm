@@ -1,0 +1,159 @@
+/**
+ * CustomRandom - a small non-cryptographic PRNG.
+ *
+ * Core PRNG: xorshift64* (fast, period ~2^64-1 for non-zero states).
+ * Seeder: SplitMix64 to produce initial non-zero state(s).
+ *
+ * NOT for cryptographic use.
+ */
+public final class CustomRandom {
+    // internal 64-bit state (must never be zero for the xorshift64* variant)
+    private long state;
+
+    /**
+     * Create with default seed (from System.nanoTime()).
+     */
+    public CustomRandom() {
+        setSeed(System.nanoTime() ^ System.identityHashCode(this));
+    }
+
+    /**
+     * Create with explicit seed.
+     * @param seed any long value (will be expanded via SplitMix64)
+     */
+    public CustomRandom(long seed) {
+        setSeed(seed);
+    }
+
+    /**
+     * Set the seed. Uses SplitMix64 to derive a non-zero internal state.
+     * If SplitMix64 produces zero (extremely unlikely), replace with 0x9E3779B97F4A7C15L.
+     */
+    public final void setSeed(long seed) {
+        long s = splitMix64(seed);
+        if (s == 0L) s = 0x9E3779B97F4A7C15L; // fallback non-zero
+        this.state = s;
+    }
+
+    /**
+     * SplitMix64 function (used only for seeding).
+     * Deterministic, good avalanche; not used as the main generator here.
+     */
+    private static long splitMix64(long z) {
+        z += 0x9E3779B97F4A7C15L;       // golden ratio
+        z = (z ^ (z >>> 30)) * 0xBF58476D1CE4E5B9L;
+        z = (z ^ (z >>> 27)) * 0x94D049BB133111EBL;
+        return z ^ (z >>> 31);
+    }
+
+    /**
+     * Core generator: xorshift64* variant.
+     * Updates state and returns a pseudorandom long.
+     */
+    public long nextLong() {
+        long x = state;
+        // xorshift steps (example variant from Vigna)
+        x ^= (x >>> 12);
+        x ^= (x << 25);
+        x ^= (x >>> 27);
+        state = x;
+        // multiply (scramble) and return
+        return x * 2685821657736338717L; // odd constant
+    }
+
+    /**
+     * Returns a uniformly distributed int (full 32-bit).
+     */
+    public int nextInt() {
+        return (int) nextLong();
+    }
+
+    /**
+     * Returns a uniformly distributed int between 0 (inclusive) and bound (exclusive).
+     * Uses rejection sampling to avoid modulo bias.
+     *
+     * @param bound positive bound
+     */
+    public int nextInt(int bound) {
+        if (bound <= 0) throw new IllegalArgumentException("bound must be positive");
+        // Use rejection sampling to avoid bias
+        int r;
+        int t = Integer.MAX_VALUE - (Integer.MAX_VALUE % bound); // safe biased threshold
+        // We'll use 31 random bits from nextLong (positive int)
+        do {
+            r = nextInt() >>> 1; // make non-negative (31 bits)
+        } while (r >= t);
+        return r % bound;
+    }
+
+    /**
+     * Returns a uniformly distributed boolean.
+     */
+    public boolean nextBoolean() {
+        return (nextLong() & 1L) != 0L;
+    }
+
+    /**
+     * Returns a float in [0.0f, 1.0f).
+     */
+    public float nextFloat() {
+        // take top 24 bits
+        return (nextInt() >>> 8) * (1.0f / (1 << 24));
+    }
+
+    /**
+     * Returns a double in [0.0, 1.0).
+     */
+    public double nextDouble() {
+        // use 53 bits for double precision
+        long bits = nextLong() >>> 11;               // 53 bits
+        return bits * (1.0 / (1L << 53));
+    }
+
+    /**
+     * Fill a byte array with random bytes.
+     */
+    public void nextBytes(byte[] bytes) {
+        int i = 0;
+        while (i < bytes.length) {
+            long r = nextLong();
+            for (int j = 0; j < 8 && i < bytes.length; j++) {
+                bytes[i++] = (byte) (r & 0xFFL);
+                r >>>= 8;
+            }
+        }
+    }
+
+    /**
+     * Produces a random long in [0, bound) using rejection sampling.
+     */
+    public long nextLong(long bound) {
+        if (bound <= 0) throw new IllegalArgumentException("bound must be positive");
+        long r;
+        long threshold = Long.MAX_VALUE - (Long.MAX_VALUE % bound);
+        do {
+            r = nextLong() >>> 1; // keep non-negative
+        } while (r >= threshold);
+        return r % bound;
+    }
+
+    // Optional: you can implement nextGaussian() via Box-Muller if you need normals.
+}
+
+example :
+
+public class Demo {
+    public static void main(String[] args) {
+        CustomRandom rnd = new CustomRandom(12345L);
+
+        System.out.println(rnd.nextInt());         // any 32-bit int
+        System.out.println(rnd.nextInt(100));      // 0..99
+        System.out.println(rnd.nextLong());        // 64-bit
+        System.out.println(rnd.nextDouble());      // [0,1)
+        System.out.println(rnd.nextBoolean());
+
+        byte[] b = new byte[16];
+        rnd.nextBytes(b);
+        System.out.println(java.util.Arrays.toString(b));
+    }
+}
